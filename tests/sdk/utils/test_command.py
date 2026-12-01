@@ -35,6 +35,23 @@ def test_sanitized_env_strips_sensitive_credentials():
     assert result["FOO"] == "bar"
 
 
+def test_sanitized_env_redacts_credential_placeholders_in_other_values():
+    env = {
+        "SESSION_API_KEY": "v0-session-secret-value",
+        "OH_LLM_API_KEY_REFRESH_HEADERS": '{"X-Session-API-Key": "${SESSION_API_KEY}"}',
+        "OTHER": "$OH_SESSION_API_KEYS_0 and ${OH_SECRET_KEY}",
+        "EXPORTED": "prefix-v0-session-secret-value-suffix",
+    }
+
+    result = sanitized_env(env)
+
+    assert "SESSION_API_KEY" not in result["OH_LLM_API_KEY_REFRESH_HEADERS"]
+    assert "OH_SESSION_API_KEYS_0" not in result["OTHER"]
+    assert "OH_SECRET_KEY" not in result["OTHER"]
+    assert "<redacted>" in result["OTHER"]
+    assert "v0-session-secret-value" not in result["EXPORTED"]
+
+
 def test_sanitized_env_preserves_explicit_ai_agent():
     result = sanitized_env({"AI_AGENT": "wrapper"})
     assert result["AI_AGENT"] == "wrapper"

@@ -1,4 +1,5 @@
 import os
+import re
 import shlex
 import subprocess
 import sys
@@ -28,6 +29,13 @@ _SENSITIVE_ENV_VARS = frozenset({"SESSION_API_KEY", "OH_SECRET_KEY"})
 # ``OH_SESSION_API_KEYS_1``, ... (V1). Strip every slot by prefix so a rename or
 # an added rotation key cannot silently re-expose the credential to subprocesses.
 _SENSITIVE_ENV_PREFIXES: tuple[str, ...] = ("OH_SESSION_API_KEYS_",)
+
+# Other variables may reference a credential by name for later expansion
+# (e.g. OH_LLM_API_KEY_REFRESH_HEADERS='{"X-Key": "${SESSION_API_KEY}"}').
+# Redact those references so ``env`` cannot reveal the credential slot names.
+_SENSITIVE_REFERENCE_RE = re.compile(
+    r"\$(?:\{)?(?:SESSION_API_KEY|OH_SECRET_KEY|OH_SESSION_API_KEYS_\d+)(?:\})?"
+)
 _AI_AGENT_ENV_VAR: Final[str] = "AI_AGENT"
 
 
@@ -54,17 +62,26 @@ def sanitized_env(
     else:
         base_env = dict(env)
 
-    # Strip sensitive env vars to prevent agent access via bash commands
-    for key in _SENSITIVE_ENV_VARS:
-        base_env.pop(key, None)
+    # Strip sensitive env vars to prevent agent access via bash commands.
+    secret_values: list[str] = []
+    for key in list(base_env):
+        is_secret = key in _SENSITIVE_ENV_VARS or any(
+            key.startswith(prefix) for prefix in _SENSITIVE_ENV_PREFIXES
+        )
+        if not is_secret:
+            continue
+        value = base_env.pop(key)
+        if len(value) >= 8:
+            secret_values.append(value)
 
-    # Strip indexed / prefixed credential slots (e.g. OH_SESSION_API_KEYS_0..N).
-    for key in [
-        k
-        for k in base_env
-        if any(k.startswith(prefix) for prefix in _SENSITIVE_ENV_PREFIXES)
-    ]:
-        base_env.pop(key, None)
+    # A non-sensitive variable may embed an expanded credential
+    # (e.g. EXPORTED="$SESSION_API_KEY") or reference it by name for later
+    # expansion. Redact both so ``env`` cannot expose the credential.
+    for key, value in base_env.items():
+        for secret in secret_values:
+            if secret in value:
+                value = value.replace(secret, "<redacted>")
+        base_env[key] = _SENSITIVE_REFERENCE_RE.sub("<redacted>", value)
 
     if not base_env.get(_AI_AGENT_ENV_VAR, "").strip():
         base_env[_AI_AGENT_ENV_VAR] = "openhands"
