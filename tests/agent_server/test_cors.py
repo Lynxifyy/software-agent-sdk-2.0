@@ -68,42 +68,69 @@ def _preflight(
     )
 
 
-# Workspace cookie routes accept any http(s) origin with credentials.
+# Workspace cookie routes use the configured origin policy.
 
 
-def test_workspace_session_preflight_accepts_any_origin(tmp_path):
+def test_workspace_session_preflight_accepts_configured_origin(tmp_path):
     client = _build_client(
-        tmp_path, conversation_id=uuid4(), config=Config(session_api_keys=[SESSION_KEY])
+        tmp_path,
+        conversation_id=uuid4(),
+        config=Config(
+            session_api_keys=[SESSION_KEY], allow_cors_origins=[REMOTE_ORIGIN]
+        ),
     )
-    for origin in (REMOTE_ORIGIN, OTHER_ORIGIN, "https://random.example"):
-        resp = _preflight(client, "/api/auth/workspace-session", origin=origin)
-        assert resp.status_code == 200, origin
-        assert resp.headers["access-control-allow-origin"] == origin, origin
-        assert resp.headers["access-control-allow-credentials"] == "true", origin
+    resp = _preflight(client, "/api/auth/workspace-session", origin=REMOTE_ORIGIN)
+    assert resp.status_code == 200
+    assert resp.headers["access-control-allow-origin"] == REMOTE_ORIGIN
+    assert resp.headers["access-control-allow-credentials"] == "true"
 
 
-def test_workspace_static_preflight_accepts_any_origin(tmp_path):
+def test_workspace_cookie_routes_reject_unlisted_origin(tmp_path):
     cid = uuid4()
     client = _build_client(
-        tmp_path, conversation_id=cid, config=Config(session_api_keys=[SESSION_KEY])
+        tmp_path,
+        conversation_id=cid,
+        config=Config(
+            session_api_keys=[SESSION_KEY], allow_cors_origins=[REMOTE_ORIGIN]
+        ),
     )
-    for origin in (REMOTE_ORIGIN, OTHER_ORIGIN):
-        resp = _preflight(
-            client,
-            f"/api/conversations/{cid}/workspace/report.html",
-            origin=origin,
-            method="GET",
-        )
-        assert resp.status_code == 200, origin
-        assert resp.headers["access-control-allow-origin"] == origin, origin
-        assert resp.headers["access-control-allow-credentials"] == "true", origin
+    for path, method in [
+        ("/api/auth/workspace-session", "POST"),
+        (f"/api/conversations/{cid}/workspace/report.html", "GET"),
+    ]:
+        resp = _preflight(client, path, origin=OTHER_ORIGIN, method=method)
+        assert "access-control-allow-origin" not in resp.headers, path
+
+
+def test_workspace_static_preflight_accepts_configured_origin(tmp_path):
+    cid = uuid4()
+    client = _build_client(
+        tmp_path,
+        conversation_id=cid,
+        config=Config(
+            session_api_keys=[SESSION_KEY], allow_cors_origins=[REMOTE_ORIGIN]
+        ),
+    )
+    resp = _preflight(
+        client,
+        f"/api/conversations/{cid}/workspace/report.html",
+        origin=REMOTE_ORIGIN,
+        method="GET",
+    )
+    assert resp.status_code == 200
+    assert resp.headers["access-control-allow-origin"] == REMOTE_ORIGIN
+    assert resp.headers["access-control-allow-credentials"] == "true"
 
 
 def test_workspace_session_post_response_echoes_origin_no_cookie(tmp_path):
     """The first mint POST has no Cookie yet; the response must still
     echo Origin (not ``*``) for the browser to accept it."""
     client = _build_client(
-        tmp_path, conversation_id=uuid4(), config=Config(session_api_keys=[SESSION_KEY])
+        tmp_path,
+        conversation_id=uuid4(),
+        config=Config(
+            session_api_keys=[SESSION_KEY], allow_cors_origins=[REMOTE_ORIGIN]
+        ),
     )
     resp = client.post(
         "/api/auth/workspace-session",
@@ -118,7 +145,11 @@ def test_workspace_session_post_response_echoes_origin_no_cookie(tmp_path):
 
 def test_workspace_session_delete_response_echoes_origin(tmp_path):
     client = _build_client(
-        tmp_path, conversation_id=uuid4(), config=Config(session_api_keys=[SESSION_KEY])
+        tmp_path,
+        conversation_id=uuid4(),
+        config=Config(
+            session_api_keys=[SESSION_KEY], allow_cors_origins=[REMOTE_ORIGIN]
+        ),
     )
     resp = client.delete(
         "/api/auth/workspace-session",
@@ -133,7 +164,11 @@ def test_workspace_static_get_response_echoes_origin(tmp_path):
     (tmp_path / "report.html").write_text("<title>ok</title>")
     cid = uuid4()
     client = _build_client(
-        tmp_path, conversation_id=cid, config=Config(session_api_keys=[SESSION_KEY])
+        tmp_path,
+        conversation_id=cid,
+        config=Config(
+            session_api_keys=[SESSION_KEY], allow_cors_origins=[REMOTE_ORIGIN]
+        ),
     )
     resp = client.get(
         f"/api/conversations/{cid}/workspace/report.html",
@@ -252,7 +287,7 @@ def test_non_workspace_regex_rejects_null_origin(tmp_path):
     assert "access-control-allow-origin" not in resp.headers
 
 
-def test_workspace_wildcard_does_not_bleed_into_other_api(tmp_path):
+def test_workspace_policy_does_not_bleed_into_other_api(tmp_path):
     client = _build_client(
         tmp_path, conversation_id=uuid4(), config=Config(session_api_keys=[SESSION_KEY])
     )
@@ -313,7 +348,7 @@ async def test_dispatcher_matches_workspace_path_after_root_path_strip():
         await send({"type": "http.response.start", "status": 204, "headers": []})
         await send({"type": "http.response.body", "body": b""})
 
-    dispatcher = CORSDispatcher(downstream, allow_origins=[])
+    dispatcher = CORSDispatcher(downstream, allow_origins=[REMOTE_ORIGIN])
     sent: list[dict] = []
 
     async def send(message):

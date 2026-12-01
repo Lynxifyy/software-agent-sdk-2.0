@@ -111,3 +111,14 @@ def test_apptainer_workspace_extra_bind_mounts(mock_apptainer_workspace, monkeyp
 
     workspace._process = None
     workspace._instance_name = None
+
+
+def test_apptainer_workspace_uses_v1_session_key_when_v0_absent(
+    mock_apptainer_workspace, monkeypatch
+):
+    monkeypatch.delenv("SESSION_API_KEY", raising=False)
+    monkeypatch.setenv("OH_SESSION_API_KEYS_0", "v1-key")
+
+    workspace, _ = mock_apptainer_workspace()
+
+    assert workspace.api_key == "v1-key"

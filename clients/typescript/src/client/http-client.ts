@@ -207,6 +207,15 @@ export class HttpClient {
     return url;
   }
 
+  private apiKeyForUrl(url: URL): string | undefined {
+    if (!this.apiKey) return undefined;
+    try {
+      return url.origin === new URL(this.baseUrl).origin ? this.apiKey : undefined;
+    } catch {
+      return undefined;
+    }
+  }
+
   async request<T = unknown>(options: RequestOptions): Promise<HttpResponse<T>> {
     // `fetch` (and browsers) reject a body on a GET request, but a few
     // agent-server batch endpoints (e.g. `GET /api/bash/bash_events/` and
@@ -224,8 +233,9 @@ export class HttpClient {
       ...options.headers,
     };
 
-    if (this.apiKey) {
-      headers['X-Session-API-Key'] = this.apiKey;
+    const apiKey = this.apiKeyForUrl(url);
+    if (apiKey) {
+      headers['X-Session-API-Key'] = apiKey;
     }
 
     const requestInit: RequestInit = {
@@ -334,8 +344,9 @@ export class HttpClient {
       'Content-Length': String(Buffer.byteLength(body)),
     };
 
-    if (this.apiKey) {
-      headers['X-Session-API-Key'] = this.apiKey;
+    const apiKey = this.apiKeyForUrl(url);
+    if (apiKey) {
+      headers['X-Session-API-Key'] = apiKey;
     }
 
     const transport =
@@ -343,6 +354,22 @@ export class HttpClient {
     const timeoutMs = options.timeout || this.timeout;
 
     return new Promise<HttpResponse<T>>((resolve, reject) => {
+      const cleanup = () => options.signal?.removeEventListener('abort', onAbort);
+      const settle = {
+        resolve: (value: HttpResponse<T>) => {
+          cleanup();
+          resolve(value);
+        },
+        reject: (error: unknown) => {
+          cleanup();
+          reject(error);
+        },
+      };
+      const onAbort = () => {
+        const error = new Error('Request aborted');
+        error.name = 'AbortError';
+        req.destroy(error);
+      };
       const req = transport.request(url, { method: options.method, headers }, (res) => {
         const chunks: Buffer[] = [];
         res.on('data', (chunk: Buffer) => chunks.push(chunk));
@@ -373,7 +400,7 @@ export class HttpClient {
                 errorContent = text || null;
               }
 
-              reject(
+              settle.reject(
                 new HttpError(
                   status,
                   statusText,
@@ -387,23 +414,32 @@ export class HttpClient {
             const data = this.parseNodeResponse<T>(
               buffer,
               contentType,
-              options.responseType || 'auto'
+              options.responseType || 'auto',
+              status
             );
 
-            resolve({ data, status, statusText, headers: responseHeaders });
+            settle.resolve({ data, status, statusText, headers: responseHeaders });
           } catch (error) {
-            reject(error);
+            settle.reject(error);
           }
         });
       });
 
       req.on('error', (error: Error) => {
-        reject(new Error(`Request failed: ${error.message}`, { cause: error }));
+        settle.reject(new Error(`Request failed: ${error.message}`, { cause: error }));
       });
 
       req.setTimeout(timeoutMs, () => {
         req.destroy(new Error(`Request timeout after ${timeoutMs}ms`));
       });
+
+      if (options.signal) {
+        if (options.signal.aborted) {
+          onAbort();
+          return;
+        }
+        options.signal.addEventListener('abort', onAbort, { once: true });
+      }
 
       req.end(body);
     });
@@ -412,8 +448,13 @@ export class HttpClient {
   private parseNodeResponse<T>(
     buffer: Buffer,
     contentType: string | undefined,
-    responseType: ResponseType
+    responseType: ResponseType,
+    status?: number
   ): T {
+    if (status === 204 || status === 205) {
+      return undefined as T;
+    }
+
     if (responseType === 'blob') {
       return new Blob([new Uint8Array(buffer)]) as T;
     }
@@ -440,6 +481,10 @@ export class HttpClient {
   }
 
   private async parseResponse<T>(response: Response, responseType: ResponseType): Promise<T> {
+    if (response.status === 204 || response.status === 205) {
+      return undefined as T;
+    }
+
     if (responseType === 'json') {
       return (await response.json()) as T;
     }

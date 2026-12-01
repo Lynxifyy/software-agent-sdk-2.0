@@ -1,4 +1,4 @@
-from unittest.mock import AsyncMock, patch
+from unittest.mock import AsyncMock, Mock, patch
 
 import pytest
 from litellm.responses.streaming_iterator import (
@@ -12,6 +12,7 @@ from pydantic import SecretStr
 
 from openhands.sdk.llm import LLM, LLMResponse, Message, TextContent
 from openhands.sdk.llm.exceptions import LLMNoResponseError
+from openhands.sdk.llm.utils.telemetry import Telemetry
 
 
 def create_mock_response(
@@ -91,6 +92,22 @@ def test_no_response_exhausts_retries_bubbles_llm_no_response(
 
     # Tenacity runs function num_retries times total
     assert mock_completion.call_count == base_llm.num_retries
+
+
+@patch("openhands.sdk.llm.llm.litellm_completion")
+def test_no_response_does_not_record_telemetry(mock_completion, base_llm: LLM) -> None:
+    mock_completion.side_effect = [
+        create_empty_choices_response("empty-1"),
+        create_empty_choices_response("empty-2"),
+    ]
+
+    with patch.object(Telemetry, "on_response", Mock()) as on_response:
+        with pytest.raises(LLMNoResponseError):
+            base_llm.completion(
+                messages=[Message(role="user", content=[TextContent(text="hi")])]
+            )
+
+    on_response.assert_not_called()
 
 
 @patch("openhands.sdk.llm.llm.litellm_completion")

@@ -1,10 +1,10 @@
 """Write file tool executor implementation."""
 
-import os
 from pathlib import Path
 from typing import TYPE_CHECKING
 
 from openhands.sdk.tool import ToolExecutor
+from openhands.tools.gemini.paths import WorkspacePathError, resolve_workspace_path
 from openhands.tools.gemini.write_file.definition import (
     WriteFileAction,
     WriteFileObservation,
@@ -44,11 +44,10 @@ class WriteFileExecutor(ToolExecutor[WriteFileAction, WriteFileObservation]):
         file_path = action.file_path
         content = action.content
 
-        # Resolve path relative to workspace
-        if not os.path.isabs(file_path):
-            resolved_path = self.workspace_root / file_path
-        else:
-            resolved_path = Path(file_path)
+        try:
+            resolved_path = resolve_workspace_path(self.workspace_root, file_path)
+        except WorkspacePathError as error:
+            return WriteFileObservation.from_text(is_error=True, text=f"Error: {error}")
 
         # Check if path is a directory
         if resolved_path.exists() and resolved_path.is_dir():

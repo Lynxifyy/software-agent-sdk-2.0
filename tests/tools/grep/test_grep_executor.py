@@ -320,3 +320,16 @@ def test_grep_executor_concurrent():
         assert all(
             all("beta_" in Path(f).name for f in matches) for matches in results_b
         )
+
+
+def test_grep_treats_option_like_pattern_as_literal_text():
+    """A pattern starting with ``--`` must be data, not a backend option."""
+    with tempfile.TemporaryDirectory() as temp_dir:
+        target = Path(temp_dir) / "payload.txt"
+        target.write_text("harmless --pre=touch /tmp/pwned\n")
+
+        executor = GrepExecutor(working_dir=temp_dir)
+        obs = executor(GrepAction(pattern="--pre="))
+
+        assert not obs.is_error
+        assert obs.matches == [str(target)]

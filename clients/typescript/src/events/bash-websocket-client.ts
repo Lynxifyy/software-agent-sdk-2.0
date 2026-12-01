@@ -88,10 +88,6 @@ export class BashWebSocketClient {
       const wsUrl = `${wsScheme}//${url.host}${url.pathname.replace(/\/$/, '')}/sockets/bash-events`;
       const query = new URLSearchParams();
 
-      if (this.apiKey) {
-        query.set('session_api_key', this.apiKey);
-      }
-
       if (this.resendMode) {
         query.set('resend_mode', this.resendMode);
       }
@@ -101,6 +97,11 @@ export class BashWebSocketClient {
 
       this.ws.onopen = () => {
         this.currentDelay = this.reconnectDelay;
+        // Keep the key out of the URL (and proxy access logs). The server
+        // accepts an auth frame as the first message.
+        if (this.apiKey) {
+          this.ws.send(JSON.stringify({ type: 'auth', session_api_key: this.apiKey }));
+        }
       };
 
       this.ws.onmessage = (event: { data: unknown }) => {

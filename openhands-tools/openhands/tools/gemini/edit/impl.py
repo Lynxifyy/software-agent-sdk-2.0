@@ -5,6 +5,7 @@ from typing import TYPE_CHECKING
 
 from openhands.sdk.tool import ToolExecutor
 from openhands.tools.gemini.edit.definition import EditAction, EditObservation
+from openhands.tools.gemini.paths import WorkspacePathError, resolve_workspace_path
 
 
 if TYPE_CHECKING:
@@ -42,7 +43,10 @@ class EditExecutor(ToolExecutor[EditAction, EditObservation]):
         new_string = action.new_string
         expected_replacements = action.expected_replacements
 
-        resolved_path = (self.workspace_root / file_path).resolve()
+        try:
+            resolved_path = resolve_workspace_path(self.workspace_root, file_path)
+        except WorkspacePathError as error:
+            return EditObservation.from_text(is_error=True, text=f"Error: {error}")
 
         # Handle file creation (old_string is empty)
         if old_string == "":

@@ -89,6 +89,43 @@ describe('RemoteState full_state normalization', () => {
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
+  it('serializes concurrent readers instead of draining the lock early', async () => {
+    const resolvers: Array<(response: Response) => void> = [];
+    const fetchMock = vi.fn(
+      () =>
+        new Promise<Response>((resolve) => {
+          resolvers.push(resolve);
+        })
+    ) as Mock;
+    global.fetch = fetchMock as typeof fetch;
+    const state = new RemoteState(new HttpClient({ baseUrl: 'http://example.com' }), 'abc');
+    const originalTtl = RemoteState.CACHE_TTL_MS;
+    RemoteState.CACHE_TTL_MS = 0;
+
+    try {
+      const first = state.getExecutionStatus();
+      const refresh = state.refresh();
+      resolvers.shift()?.(jsonResponse(CONVERSATION_INFO));
+      await first;
+
+      // Let refresh start its own fetch while the lock is still held.
+      await Promise.resolve();
+      await Promise.resolve();
+      const third = state.getExecutionStatus();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+
+      RemoteState.CACHE_TTL_MS = originalTtl;
+      resolvers.shift()?.(jsonResponse(CONVERSATION_INFO));
+      await expect(refresh).resolves.toMatchObject(CONVERSATION_INFO);
+      await expect(third).resolves.toBe('running');
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+    } finally {
+      RemoteState.CACHE_TTL_MS = originalTtl;
+    }
+  });
+
   it('rejects a non-object full-state event instead of corrupting the cache', async () => {
     const { state } = makeState(CONVERSATION_INFO);
 

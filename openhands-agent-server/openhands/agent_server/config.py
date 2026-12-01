@@ -254,9 +254,8 @@ class Config(BaseModel):
         default_factory=list,
         description=(
             "CORS origins permitted by this server. Localhost / 127.0.0.1 "
-            "and ``DOCKER_HOST_ADDR`` are always allowed. Does not apply to "
-            "the workspace cookie routes, which accept any origin — see "
-            "``middleware.py``."
+            "and ``DOCKER_HOST_ADDR`` are always allowed. Also applies to the "
+            "workspace cookie routes, which carry a cookie credential."
         ),
     )
     allow_cors_origin_regex: str | None = Field(
@@ -264,8 +263,7 @@ class Config(BaseModel):
         description=(
             "Regular expression matching additional CORS origins permitted by "
             "this server. Localhost / 127.0.0.1 and ``DOCKER_HOST_ADDR`` are "
-            "always allowed. Does not apply to the workspace cookie routes, "
-            "which accept any origin — see ``middleware.py``."
+            "always allowed. Also applies to the workspace cookie routes."
         ),
     )
     conversations_path: Path = Field(

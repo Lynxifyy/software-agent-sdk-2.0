@@ -227,16 +227,10 @@ class GrepExecutor(ToolExecutor[GrepAction, GrepObservation]):
         self, action: GrepAction, search_path: Path
     ) -> GrepObservation:
         """Execute grep content search using ripgrep."""
-        cmd = [
-            "rg",
-            "-l",
-            "-i",
-            action.pattern,
-            str(search_path),
-            "--sortr=modified",
-        ]
+        cmd = ["rg", "-l", "-i", "--sortr=modified"]
         if action.include:
             cmd.extend(["-g", action.include])
+        cmd.extend(["-e", action.pattern, "--", str(search_path)])
 
         result = subprocess.run(
             cmd,
@@ -258,7 +252,17 @@ class GrepExecutor(ToolExecutor[GrepAction, GrepObservation]):
     ) -> GrepObservation:
         """Execute grep content search using the system grep binary."""
         result = subprocess.run(
-            ["grep", "-R", "-I", "-l", "-i", action.pattern, str(search_path)],
+            [
+                "grep",
+                "-R",
+                "-I",
+                "-l",
+                "-i",
+                "-e",
+                action.pattern,
+                "--",
+                str(search_path),
+            ],
             capture_output=True,
             text=True,
             timeout=30,

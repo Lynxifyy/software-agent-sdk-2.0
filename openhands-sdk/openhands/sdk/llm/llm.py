@@ -1666,6 +1666,14 @@ class LLM(BaseModel, RetryMixin, NonNativeToolCallingMixin):
                 include_security_params=add_security_risk_prediction,
             )
 
+        # Ensure at least one choice. Gemini sometimes returns empty choices;
+        # raising before telemetry keeps an invalid response from being counted
+        # as a successful call and retried without double-counting.
+        if not resp.get("choices") or len(resp["choices"]) < 1:
+            raise LLMNoResponseError(
+                "Response choices is less than 1. Response: " + str(resp)
+            )
+
         # 6) telemetry
         assert self._telemetry is not None
         self._telemetry.on_response(
@@ -1673,14 +1681,6 @@ class LLM(BaseModel, RetryMixin, NonNativeToolCallingMixin):
             raw_resp=raw_resp,
             provider_info=self._provider_info,
         )
-
-        # Ensure at least one choice.
-        # Gemini sometimes returns empty choices; we raise LLMNoResponseError here
-        # inside the retry boundary so it is retried.
-        if not resp.get("choices") or len(resp["choices"]) < 1:
-            raise LLMNoResponseError(
-                "Response choices is less than 1. Response: " + str(resp)
-            )
         return resp
 
     def generate(

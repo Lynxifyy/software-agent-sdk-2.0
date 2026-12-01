@@ -148,14 +148,16 @@ class GlobExecutor(ToolExecutor[GlobAction, GlobObservation]):
         """  # noqa: E501
         search_path = search_path.resolve()
 
-        # Build ripgrep command: rg --files {path} -g {pattern} --sortr=modified
+        # `-g` consumes the next argument as its value, so a pattern that
+        # starts with `-` cannot be parsed as a ripgrep option.
         cmd = [
             "rg",
             "--files",
-            str(search_path),
+            "--sortr=modified",
             "-g",
             pattern,
-            "--sortr=modified",
+            "--",
+            str(search_path),
         ]
 
         # Execute ripgrep

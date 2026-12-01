@@ -4,9 +4,10 @@
 based on path:
 
 * Workspace cookie endpoints (``/api/auth/workspace-session`` and
-  ``/api/conversations/{id}/workspace/*``) — wildcard CORS that echoes
-  the request Origin on every response. These are the only routes that
-  authenticate via an ambient (cookie) credential.
+  ``/api/conversations/{id}/workspace/*``) — the same operator-configured
+  origin policy, plus localhost / ``DOCKER_HOST_ADDR``. These routes
+  authenticate via an ambient (cookie) credential, so they must never echo
+  an arbitrary Origin.
 * Everything else — ``LocalhostCORSMiddleware``, which honors the
   operator's ``allow_cors_origins`` / ``allow_cors_origin_regex`` and always
   allows localhost and ``DOCKER_HOST_ADDR`` (matches OpenHands/OpenHands#4624
@@ -63,17 +64,10 @@ class LocalhostCORSMiddleware(CORSMiddleware):
 class CORSDispatcher:
     """Dispatches each request to the workspace or default CORS middleware.
 
-    The workspace branch uses ``allow_origin_regex=r"https?://.+"`` rather
-    than ``allow_origins=["*"]`` for two reasons:
-
-    1. Starlette emits a literal ``*`` on simple responses when
-       ``allow_all_origins`` is set and the request has no ``Cookie``
-       header — which browsers reject together with
-       ``Access-Control-Allow-Credentials: true``. The regex path always
-       echoes the request Origin (with ``Vary: Origin``).
-    2. Anchoring to ``http(s)://`` excludes ``Origin: null`` (sandboxed
-       iframes, ``data:`` / ``blob:`` URLs), which have no defined CHIPS
-       partition key and are not legitimate clients.
+    Both branches use the operator's configured origin policy. The workspace
+    branch carries a cookie credential, so a wildcard here would let any site
+    read workspace files with the user's session. A deployment with a separate
+    UI origin must list it in ``allow_cors_origins`` (or the regex).
     """
 
     def __init__(
@@ -88,12 +82,10 @@ class CORSDispatcher:
             allow_origins=list(allow_origins),
             allow_origin_regex=allow_origin_regex,
         )
-        self._workspace_cors = CORSMiddleware(
+        self._workspace_cors = LocalhostCORSMiddleware(
             app,
-            allow_origin_regex=r"https?://.+",
-            allow_credentials=True,
-            allow_methods=["*"],
-            allow_headers=["*"],
+            allow_origins=list(allow_origins),
+            allow_origin_regex=allow_origin_regex,
         )
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
