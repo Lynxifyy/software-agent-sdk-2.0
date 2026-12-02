@@ -54,8 +54,8 @@ class CriticMixin:
             return None
 
         try:
-            # Build event history including the current event
-            events = list(conversation.state.events) + [event]
+            # Build event history from the live branch, not abandoned forks.
+            events = list(conversation.state.view.events) + [event]
             llm_convertible_events = [
                 e for e in events if isinstance(e, LLMConvertibleEvent)
             ]

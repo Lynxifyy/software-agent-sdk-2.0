@@ -243,7 +243,7 @@ export class HttpClient {
       headers,
       signal: combineAbortSignals(
         options.signal,
-        AbortSignal.timeout(options.timeout || this.timeout)
+        AbortSignal.timeout(options.timeout ?? this.timeout)
       ),
     };
 
@@ -251,7 +251,7 @@ export class HttpClient {
       requestInit.credentials = options.credentials;
     }
 
-    if (options.data && options.method !== 'GET') {
+    if (options.data !== undefined && options.data !== null && options.method !== 'GET') {
       if (options.data instanceof FormData) {
         delete headers['Content-Type'];
         requestInit.body = options.data;
@@ -426,6 +426,10 @@ export class HttpClient {
       });
 
       req.on('error', (error: Error) => {
+        if (error.name === 'AbortError' || options.signal?.aborted) {
+          settle.reject(error);
+          return;
+        }
         settle.reject(new Error(`Request failed: ${error.message}`, { cause: error }));
       });
 

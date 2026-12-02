@@ -51,7 +51,7 @@ def run_goal(
     conversation.send_message(controller.start())
     while True:
         conversation.run()
-        step = controller.on_run_finished(conversation.state.events)
+        step = controller.on_run_finished(conversation.state.active_branch())
         if isinstance(step, GoalDone):
             return step.outcome
         conversation.send_message(step.followup)

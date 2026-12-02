@@ -841,7 +841,7 @@ class TestPluginMcpConfigLoading:
         plugin = Plugin.load(plugin_dir)
 
         # Variable without default should remain as placeholder
-        auth_header = dump_mcp_config(plugin.mcp_config)["test-server"]["headers"][
+        auth_header = _dump_plain(plugin.mcp_config)["test-server"]["headers"][
             "Authorization"
         ]
         assert auth_header == "Bearer ${SECRET_TOKEN}", (
@@ -894,7 +894,7 @@ class TestPluginMcpConfigLoading:
 
         # CRITICAL: Variable with default should be preserved as a placeholder,
         # NOT replaced with "fallback" during plugin loading
-        auth_header = dump_mcp_config(plugin.mcp_config)["test-server"]["headers"][
+        auth_header = _dump_plain(plugin.mcp_config)["test-server"]["headers"][
             "Authorization"
         ]
 
@@ -936,7 +936,7 @@ class TestPluginMcpConfigLoading:
 
         plugin = Plugin.load(plugin_dir)
 
-        assert dump_mcp_config(plugin.mcp_config) == {
+        assert _dump_plain(plugin.mcp_config) == {
             "test-server": {
                 "transport": "http",
                 "url": "https://example.com/mcp",
@@ -978,7 +978,7 @@ class TestPluginMcpConfigLoading:
         plugin = Plugin.load(plugin_dir)
 
         # SKILL_ROOT should be expanded to the plugin directory
-        command = dump_mcp_config(plugin.mcp_config)["test-server"]["command"]
+        command = _dump_plain(plugin.mcp_config)["test-server"]["command"]
         assert str(plugin_dir) in command
         assert "${SKILL_ROOT}" not in command
 
@@ -1086,7 +1086,7 @@ description: A test skill
         plugin = Plugin.load(plugin_dir)
 
         # Plugin-level MCP preserves placeholders (expand_defaults=False)
-        mcp_dump = dump_mcp_config(plugin.mcp_config)
+        mcp_dump = _dump_plain(plugin.mcp_config)
         assert "${DB_TOKEN:-DEFAULT_TOKEN}" in mcp_dump["test-server"]["args"]
 
         # Skill should have loaded successfully with skip_mcp=True
@@ -1280,3 +1280,9 @@ class TestDetectFormat:
 
                 def load_commands(self, plugin_dir: Path):
                     raise NotImplementedError
+
+
+def _dump_plain(config, **kwargs):
+    """Dump connection-ready MCP values for assertions that inspect secrets."""
+    kwargs.setdefault("context", {"expose_secrets": "plaintext"})
+    return dump_mcp_config(config, **kwargs)

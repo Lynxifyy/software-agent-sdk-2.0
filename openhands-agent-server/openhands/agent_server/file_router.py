@@ -70,6 +70,27 @@ class HomeResponse(BaseModel):
 logger = get_logger(__name__)
 file_router = APIRouter(prefix="/file", tags=["Files"])
 file_discovery_router = APIRouter(prefix="/file", tags=["Files"])
+
+
+def _allowed_file_roots(config: Config) -> list[Path]:
+    roots = [
+        *config.file_access_roots,
+        config.workspace_path,
+        config.conversations_path,
+    ]
+    return [root.expanduser().resolve(strict=False) for root in roots]
+
+
+def _confine_to_allowed_roots(path: Path, allowed_roots: list[Path]) -> Path:
+    resolved = path.expanduser().resolve(strict=False)
+    if any(resolved == root or resolved.is_relative_to(root) for root in allowed_roots):
+        return resolved
+    raise HTTPException(
+        status_code=status.HTTP_403_FORBIDDEN,
+        detail="Path is outside the allowed file roots",
+    )
+
+
 _FILE_DOWNLOAD_RESPONSES: dict[int | str, dict[str, Any]] = {
     200: {
         "content": {
@@ -83,8 +104,12 @@ _FILE_DOWNLOAD_RESPONSES: dict[int | str, dict[str, Any]] = {
 }
 
 
-async def _upload_file(path: str, file: UploadFile) -> Success:
-    """Internal helper to upload a file to the workspace."""
+async def _upload_file(
+    path: str,
+    file: UploadFile,
+    allowed_roots: list[Path] | None = None,
+) -> Success:
+    """Internal helper to upload a file to an allowed root."""
     update_last_execution_time()
     logger.info(f"Uploading file: {path}")
     try:
@@ -94,6 +119,8 @@ async def _upload_file(path: str, file: UploadFile) -> Success:
                 status_code=status.HTTP_400_BAD_REQUEST,
                 detail="Path must be absolute",
             )
+        if allowed_roots is not None:
+            target_path = _confine_to_allowed_roots(target_path, allowed_roots)
 
         # Ensure target directory exists
         target_path.parent.mkdir(parents=True, exist_ok=True)
@@ -133,8 +160,11 @@ async def _upload_file(path: str, file: UploadFile) -> Success:
         )
 
 
-async def _download_file(path: str) -> FileResponse:
-    """Internal helper to download a file from the workspace."""
+async def _download_file(
+    path: str,
+    allowed_roots: list[Path] | None = None,
+) -> FileResponse:
+    """Internal helper to download a file from an allowed root."""
     update_last_execution_time()
     logger.info(f"Downloading file: {path}")
     try:
@@ -144,6 +174,8 @@ async def _download_file(path: str) -> FileResponse:
                 status_code=status.HTTP_400_BAD_REQUEST,
                 detail="Path must be absolute",
             )
+        if allowed_roots is not None:
+            target_path = _confine_to_allowed_roots(target_path, allowed_roots)
 
         if not target_path.exists():
             raise HTTPException(
@@ -706,25 +738,28 @@ def _create_tar_gz_archive(root: Path, output_path: Path, excludes: list[str]) -
 
 @file_router.post("/upload")
 async def upload_file_query(
+    request: Request,
     path: Annotated[str, Query(description="Absolute file path")],
     file: Annotated[UploadFile, File()],
 ) -> Success:
     """Upload a file to the workspace using query parameter (preferred method)."""
-    return await _upload_file(path, file)
+    return await _upload_file(path, file, _allowed_file_roots(request.app.state.config))
 
 
 @file_router.get(
     "/download", responses=_FILE_DOWNLOAD_RESPONSES, response_class=FileResponse
 )
 async def download_file_query(
+    request: Request,
     path: Annotated[str, Query(description="Absolute file path")],
 ) -> FileResponse:
     """Download a file from the workspace using query parameter (preferred method)."""
-    return await _download_file(path)
+    return await _download_file(path, _allowed_file_roots(request.app.state.config))
 
 
 @file_router.post("/create_directory")
 async def create_directory(
+    request: Request,
     path: Annotated[str, Query(description="Absolute directory path to create")],
 ) -> Success:
     """Create a directory in the workspace, including any missing parents.
@@ -742,6 +777,9 @@ async def create_directory(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Path must be absolute",
         )
+    target_path = _confine_to_allowed_roots(
+        target_path, _allowed_file_roots(request.app.state.config)
+    )
 
     try:
         await asyncio.to_thread(lambda: target_path.mkdir(parents=True, exist_ok=True))
@@ -958,6 +996,7 @@ async def download_trajectory(
     "/archive", responses=_FILE_DOWNLOAD_RESPONSES, response_class=FileResponse
 )
 async def archive_directory(
+    request: Request,
     path: Annotated[
         str, Query(description="Absolute path of the directory to archive")
     ],
@@ -1038,7 +1077,9 @@ async def archive_directory(
             detail="base_ref must not start with '-'",
         )
 
-    target = target.resolve()
+    target = _confine_to_allowed_roots(
+        target, _allowed_file_roots(request.app.state.config)
+    )
     effective_excludes = (
         list(_DEFAULT_ARCHIVE_EXCLUDES) if use_default_excludes else []
     ) + (exclude or [])

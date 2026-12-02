@@ -316,7 +316,7 @@ class TestGetMcpServers:
             headers={"X-Session-API-Key": SESSION_KEY},
         )
 
-        servers = dump_mcp_config(mcp_config)
+        servers = _dump_plain(mcp_config)
         assert len(servers) == 2
 
         # First SSE server with API key
@@ -354,7 +354,7 @@ class TestGetMcpServers:
         ):
             mcp_config = mock_workspace.get_mcp_config()
 
-        servers = dump_mcp_config(mcp_config)
+        servers = _dump_plain(mcp_config)
         assert len(servers) == 1
 
         assert servers["shttp_0"]["url"] == "https://shttp.example.com/mcp"
@@ -388,7 +388,7 @@ class TestGetMcpServers:
         ):
             mcp_config = mock_workspace.get_mcp_config()
 
-        servers = dump_mcp_config(mcp_config)
+        servers = _dump_plain(mcp_config)
         assert len(servers) == 1
 
         # STDIO servers use their explicit name
@@ -420,7 +420,7 @@ class TestGetMcpServers:
         ):
             mcp_config = mock_workspace.get_mcp_config()
 
-        servers = dump_mcp_config(mcp_config)
+        servers = _dump_plain(mcp_config)
         assert len(servers) == 3
         assert "sse_0" in servers
         assert "shttp_0" in servers
@@ -554,3 +554,9 @@ class TestRetry:
             secrets = mock_workspace.get_secrets()
 
         assert "TOK" in secrets
+
+
+def _dump_plain(config, **kwargs):
+    """Dump connection-ready MCP values for assertions that inspect secrets."""
+    kwargs.setdefault("context", {"expose_secrets": "plaintext"})
+    return dump_mcp_config(config, **kwargs)

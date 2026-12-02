@@ -1270,9 +1270,7 @@ class TestPluginMcpSecretsExpansion:
         conversation._ensure_agent_ready()
 
         # Verify the secret was expanded in the MCP servers
-        headers = dump_mcp_config(conversation.agent.mcp_config)["test-server"][
-            "headers"
-        ]
+        headers = _dump_plain(conversation.agent.mcp_config)["test-server"]["headers"]
         assert isinstance(headers, dict)
         auth_header = headers["Authorization"]
         assert auth_header == "Bearer my-actual-secret", (
@@ -1330,9 +1328,7 @@ class TestPluginMcpSecretsExpansion:
         conversation._ensure_agent_ready()
 
         # CRITICAL: Verify the secret was used, NOT the default
-        headers = dump_mcp_config(conversation.agent.mcp_config)["test-server"][
-            "headers"
-        ]
+        headers = _dump_plain(conversation.agent.mcp_config)["test-server"]["headers"]
         assert isinstance(headers, dict)
         auth_header = headers["Authorization"]
 
@@ -1391,7 +1387,7 @@ class TestPluginMcpSecretsExpansion:
         conversation._ensure_agent_ready()
 
         # Verify defaults were used
-        mcp_config = dump_mcp_config(conversation.agent.mcp_config)
+        mcp_config = _dump_plain(conversation.agent.mcp_config)
         url = mcp_config["test-server"]["url"]
         headers = mcp_config["test-server"]["headers"]
         assert isinstance(headers, dict)
@@ -1824,3 +1820,9 @@ class TestAgentPluginsMCPExpansion:
         assert merged.args == literal_args
         assert mcp_tools_created[-1]["portable-server"].args == literal_args
         conversation.close()
+
+
+def _dump_plain(config, **kwargs):
+    """Dump connection-ready MCP values for assertions that inspect secrets."""
+    kwargs.setdefault("context", {"expose_secrets": "plaintext"})
+    return dump_mcp_config(config, **kwargs)

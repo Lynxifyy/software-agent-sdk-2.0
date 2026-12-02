@@ -1158,3 +1158,54 @@ def test_condensation_with_keep_first_zero_keeps_system_first(mock_llm: LLM) -> 
     assert messages[0].role == "system"
     # The forgotten set must not include the leading system prompt event.
     assert events[0].id not in result.forgotten_event_ids
+
+
+def test_short_view_negative_suffix_is_clamped(mock_llm: LLM) -> None:
+    condenser = LLMSummarizingCondenser(llm=mock_llm, max_size=10, keep_first=2)
+    view = View.from_events([message_event(f"Event {i}") for i in range(3)])
+
+    with patch.object(
+        LLMSummarizingCondenser,
+        "get_condensation_reasons",
+        return_value={Reason.REQUEST},
+    ):
+        forgotten, offset = condenser._get_forgotten_events(view)
+
+    assert offset == 2
+    assert [event.id for event in forgotten] == [view.events[2].id]
+
+
+def test_view_with_only_protected_events_returns_no_condensation(mock_llm: LLM) -> None:
+    condenser = LLMSummarizingCondenser(llm=mock_llm, max_size=10, keep_first=2)
+    view = View.from_events([message_event("only event")])
+
+    with patch.object(
+        LLMSummarizingCondenser,
+        "get_condensation_reasons",
+        return_value={Reason.REQUEST},
+    ):
+        with pytest.raises(NoCondensationAvailableException):
+            condenser.get_condensation(view)
+
+
+def test_hard_context_reset_returns_none_when_nothing_can_be_forgotten(
+    mock_llm: LLM,
+) -> None:
+    condenser = LLMSummarizingCondenser(llm=mock_llm, max_size=10, keep_first=2)
+    system_prompt = SystemPromptEvent(
+        system_prompt=TextContent(text="system"),
+        tools=[],
+    )
+    view = View.from_events([system_prompt])
+
+    assert condenser.hard_context_reset(view) is None
+    cast(MagicMock, mock_llm.generate).assert_not_called()
+
+
+def test_empty_summary_refuses_to_drop_history(mock_llm: LLM) -> None:
+    mock_llm.set_mock_response_content("")
+    condenser = LLMSummarizingCondenser(llm=mock_llm, max_size=10, keep_first=2)
+    view = View.from_events([message_event(f"Event {i}") for i in range(4)])
+
+    with pytest.raises(NoCondensationAvailableException, match="no text"):
+        condenser._generate_condensation(view.events[2:], summary_offset=2)

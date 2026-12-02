@@ -137,3 +137,15 @@ def test_declared_resources_relative_path_resolves_against_workspace(fake_conv_s
     workspace = fake_conv_state.workspace.working_dir
     resources = tool.declared_resources(ReadFileAction(file_path="src/foo.py"))
     assert resources.keys[0] == f"file:{(Path(workspace) / 'src' / 'foo.py').resolve()}"
+
+
+def test_read_file_empty_file(tmp_path):
+    (tmp_path / "empty.txt").write_text("")
+
+    obs = ReadFileExecutor(workspace_root=str(tmp_path))(
+        ReadFileAction(file_path="empty.txt")
+    )
+
+    assert not obs.is_error
+    assert obs.file_content == ""
+    assert obs.total_lines == 0

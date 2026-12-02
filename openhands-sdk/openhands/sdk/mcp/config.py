@@ -726,7 +726,9 @@ def dump_mcp_config(
     *,
     context: dict[str, object] | None = None,
 ) -> dict[str, dict[str, Any]]:
-    dump_context = {"expose_secrets": "plaintext"} if context is None else context
+    # Redact by default. Callers that need connection-ready values (e.g. the
+    # FastMCP transport adapter) must opt into plaintext explicitly.
+    dump_context = {} if context is None else context
     return {
         name: cast(
             dict[str, Any],
@@ -759,7 +761,9 @@ def to_fastmcp_mcp_config(
     *,
     cipher: Cipher | None = None,
 ) -> dict[str, Any]:
-    context = {"cipher": cipher, "expose_secrets": "plaintext"} if cipher else None
+    context: dict[str, object] = {"expose_secrets": "plaintext"}
+    if cipher is not None:
+        context["cipher"] = cipher
     return {
         "mcpServers": {
             name: _normalize_server_for_fastmcp(server)

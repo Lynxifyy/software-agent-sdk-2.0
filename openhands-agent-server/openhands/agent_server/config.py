@@ -1,6 +1,7 @@
 import json
 import logging
 import os
+import tempfile
 from pathlib import Path
 from typing import Any, ClassVar, Final, Literal, Self
 
@@ -82,6 +83,11 @@ def _default_web_url() -> str | None:
         return web_url
 
     return None
+
+
+def default_file_access_roots() -> list[Path]:
+    """Roots the host file API may read, write, or archive."""
+    return [Path.home(), Path(tempfile.gettempdir())]
 
 
 DEFAULT_CONVERSATION_IMAGE = "ghcr.io/openhands/agent-server:latest-python"
@@ -276,6 +282,14 @@ class Config(BaseModel):
         default=Path("workspace/project"),
         description=(
             "Default workspace directory for conversations created by the server."
+        ),
+    )
+    file_access_roots: list[Path] = Field(
+        default_factory=default_file_access_roots,
+        description=(
+            "Additional roots the host file API may read, write, and archive. "
+            "The configured workspace and conversation directories are always "
+            "allowed."
         ),
     )
     conversation_worktree_root: Path = Field(

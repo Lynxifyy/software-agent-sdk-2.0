@@ -32,6 +32,7 @@ export class RemoteState {
   private conversationId: string;
   private _events: RemoteEventsList;
   private cachedState: ConversationInfo | null = null;
+  private hasFullState = false;
   private cachedAt = 0;
   private lock = new AsyncLock();
 
@@ -44,24 +45,31 @@ export class RemoteState {
     this._events = new RemoteEventsList(client, conversationId);
   }
 
+  private async fetchConversationInfo(): Promise<ConversationInfo> {
+    const response = await this.client.get<ConversationInfo>(
+      `/api/conversations/${this.conversationId}`
+    );
+    const conversationInfo = this.normalizeFullState(response.data);
+
+    this.cachedState = conversationInfo;
+    this.hasFullState = true;
+    this.cachedAt = Date.now();
+    return conversationInfo;
+  }
+
   private async getConversationInfo(): Promise<ConversationInfo> {
     return await this.lock.acquire(async () => {
-      // Return cached state if available and fresh. The cache can be populated
-      // by state-update events that still carry the `full_state` wrapper, so
-      // normalize on the way out here too — this is the single unwrap point.
-      if (this.cachedState !== null && Date.now() - this.cachedAt < RemoteState.CACHE_TTL_MS) {
+      // Incremental events may seed a partial cache; only a full snapshot is
+      // safe to serve as the whole ConversationInfo.
+      if (
+        this.hasFullState &&
+        this.cachedState !== null &&
+        Date.now() - this.cachedAt < RemoteState.CACHE_TTL_MS
+      ) {
         return this.normalizeFullState(this.cachedState);
       }
 
-      // Fetch from REST API and normalize the `full_state` wrapper once.
-      const response = await this.client.get<ConversationInfo>(
-        `/api/conversations/${this.conversationId}`
-      );
-      const conversationInfo = this.normalizeFullState(response.data);
-
-      this.cachedState = conversationInfo;
-      this.cachedAt = Date.now();
-      return conversationInfo;
+      return this.fetchConversationInfo();
     });
   }
 
@@ -79,25 +87,29 @@ export class RemoteState {
    * Force a fresh fetch from the server, ignoring the cache.
    */
   async refresh(): Promise<ConversationInfo> {
-    this.cachedState = null;
-    return this.getConversationInfo();
+    return this.lock.acquire(async () => {
+      this.cachedState = null;
+      this.hasFullState = false;
+      return this.fetchConversationInfo();
+    });
   }
 
   async updateStateFromEvent(event: ConversationStateUpdateEvent): Promise<void> {
     await this.lock.acquire(async () => {
-      // Handle full state snapshot
-      if (event.key === FULL_STATE_KEY) {
-        if (this.cachedState === null) {
-          this.cachedState = {} as ConversationInfo;
-        }
-        const stateValue =
-          isRecord(event.value) && isRecord(event.value.full_state)
-            ? event.value.full_state
-            : event.value;
+      const wrappedFullState =
+        isRecord(event.value) && isRecord(event.value.full_state);
+      const isFullSnapshot =
+        event.key === FULL_STATE_KEY || event.key === 'full_state' || wrappedFullState;
+
+      if (isFullSnapshot) {
+        const stateValue = wrappedFullState
+          ? (event.value as { full_state: unknown }).full_state
+          : event.value;
         if (!isRecord(stateValue)) {
           throw new Error('Full conversation state update must contain an object value.');
         }
-        Object.assign(this.cachedState, stateValue);
+        this.cachedState = { ...stateValue } as ConversationInfo;
+        this.hasFullState = true;
       } else {
         if (this.cachedState === null) {
           this.cachedState = {} as ConversationInfo;

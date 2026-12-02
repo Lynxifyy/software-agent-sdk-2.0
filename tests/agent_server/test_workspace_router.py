@@ -227,3 +227,18 @@ def test_non_local_workspace_returns_404(tmp_path):
 
     assert resp.status_code == 404
     assert "not local" in resp.json()["detail"].lower()
+
+
+def test_directory_index_symlink_escape_is_rejected(client_factory, tmp_path):
+    cid = uuid4()
+    outside = tmp_path.parent / f"{tmp_path.name}-outside-index.html"
+    outside.write_text("<h1>outside</h1>")
+    site = tmp_path / "site"
+    site.mkdir()
+    (site / "index.html").symlink_to(outside)
+    client = client_factory(conversation_id=cid)
+
+    resp = client.get(f"/api/conversations/{cid}/workspace/site/")
+
+    assert resp.status_code == 400
+    assert "outside the workspace" in resp.text

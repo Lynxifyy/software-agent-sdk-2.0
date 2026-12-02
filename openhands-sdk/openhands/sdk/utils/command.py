@@ -34,7 +34,8 @@ _SENSITIVE_ENV_PREFIXES: tuple[str, ...] = ("OH_SESSION_API_KEYS_",)
 # (e.g. OH_LLM_API_KEY_REFRESH_HEADERS='{"X-Key": "${SESSION_API_KEY}"}').
 # Redact those references so ``env`` cannot reveal the credential slot names.
 _SENSITIVE_REFERENCE_RE = re.compile(
-    r"\$(?:\{)?(?:SESSION_API_KEY|OH_SECRET_KEY|OH_SESSION_API_KEYS_\d+)(?:\})?"
+    r"\$(?:\{(?:SESSION_API_KEY|OH_SECRET_KEY|OH_SESSION_API_KEYS_\d+)"
+    r"(?::?-[^}]*)?\}|(?:SESSION_API_KEY|OH_SECRET_KEY|OH_SESSION_API_KEYS_\d+))"
 )
 _AI_AGENT_ENV_VAR: Final[str] = "AI_AGENT"
 

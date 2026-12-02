@@ -1007,3 +1007,20 @@ def test_send_message_user_message_suffix_without_skill_match():
         "Always cite your sources."
     ]
     assert conversation.state.activated_knowledge_skills == []
+
+
+@pytest.mark.parametrize(
+    "status",
+    [
+        ConversationExecutionStatus.FINISHED,
+        ConversationExecutionStatus.ERROR,
+        ConversationExecutionStatus.STUCK,
+    ],
+)
+def test_send_message_resets_terminal_status_to_idle(status):
+    conversation = Conversation(agent=SendMessageDummyAgent())
+    conversation._state.execution_status = status
+
+    conversation.send_message("retry after terminal state")
+
+    assert conversation.state.execution_status == ConversationExecutionStatus.IDLE

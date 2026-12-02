@@ -2169,3 +2169,39 @@ def test_git_delta_dir_only_exclude_keeps_same_named_file(client, tmp_path):
     assert "diff --git a/build b/build" in patch  # the file is kept
     assert "authored marker" in patch
     assert "sub/build/out.o" not in patch  # the directory is excluded
+
+
+def test_upload_rejects_paths_outside_allowed_roots(client):
+    response = client.post(
+        "/api/file/upload",
+        params={"path": "/etc/freehands-should-not-exist"},
+        files={"file": ("x.txt", io.BytesIO(b"x"), "text/plain")},
+    )
+
+    assert response.status_code == 403
+    assert not Path("/etc/freehands-should-not-exist").exists()
+
+
+def test_download_rejects_paths_outside_allowed_roots(client):
+    response = client.get("/api/file/download", params={"path": "/etc/passwd"})
+
+    assert response.status_code == 403
+
+
+def test_create_directory_rejects_paths_outside_allowed_roots(client):
+    response = client.post(
+        "/api/file/create_directory",
+        params={"path": "/etc/freehands-should-not-exist"},
+    )
+
+    assert response.status_code == 403
+    assert not Path("/etc/freehands-should-not-exist").exists()
+
+
+def test_archive_rejects_paths_outside_allowed_roots(client):
+    response = client.get(
+        "/api/file/archive",
+        params={"path": "/etc", "format": "tar.gz"},
+    )
+
+    assert response.status_code == 403

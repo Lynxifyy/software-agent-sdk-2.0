@@ -87,7 +87,13 @@ def _serve_path(workspace_dir: Path, file_path: str) -> FileResponse:
                 status_code=status.HTTP_404_NOT_FOUND,
                 detail="No index.html in directory",
             )
-        return FileResponse(path=index_file)
+        resolved_index = index_file.resolve()
+        if not resolved_index.is_relative_to(workspace_dir):
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="index.html resolves outside the workspace",
+            )
+        return FileResponse(path=resolved_index)
 
     if not target.is_file():
         raise HTTPException(

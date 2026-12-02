@@ -246,9 +246,9 @@ class TestMcpConfigPreservation:
         should retain the secrets for actual MCP server initialization.
         """
         # The secret should be accessible in memory for actual use
-        env_config = dump_mcp_config(agent_with_secret_in_mcp_config.mcp_config)[
-            "github"
-        ]["env"]
+        env_config = _dump_plain(agent_with_secret_in_mcp_config.mcp_config)["github"][
+            "env"
+        ]
         assert env_config["GITHUB_TOKEN"] == SECRET_VALUE, (
             "mcp_config should retain secrets in memory for runtime use"
         )
@@ -311,6 +311,19 @@ class TestMcpConfigPreservation:
             cipher=cipher,
         )
         # The runtime agent is used, but the decryption should work
-        assert (
-            dump_mcp_config(restored_state.agent.mcp_config) == mcp_config["mcpServers"]
-        )
+        assert _dump_plain(restored_state.agent.mcp_config) == mcp_config["mcpServers"]
+
+
+def _dump_plain(config, **kwargs):
+    """Dump connection-ready MCP values for assertions that inspect secrets."""
+    kwargs.setdefault("context", {"expose_secrets": "plaintext"})
+    return dump_mcp_config(config, **kwargs)
+
+
+def test_dump_mcp_config_redacts_secrets_by_default():
+    servers = coerce_mcp_config(
+        {"github": {"command": "run", "env": {"GITHUB_TOKEN": SECRET_VALUE}}}
+    )
+
+    assert _dump_plain(servers)["github"]["env"]["GITHUB_TOKEN"] == SECRET_VALUE
+    assert dump_mcp_config(servers)["github"]["env"]["GITHUB_TOKEN"] == "**********"

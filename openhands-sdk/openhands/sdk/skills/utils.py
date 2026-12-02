@@ -240,7 +240,11 @@ def expand_mcp_servers(
     if not expandable:
         return dict(servers)
     expanded = expand_mcp_variables(
-        {"mcpServers": dump_mcp_config(expandable)},
+        {
+            "mcpServers": dump_mcp_config(
+                expandable, context={"expose_secrets": "plaintext"}
+            )
+        },
         {},
         get_secret=get_secret,
         expand_defaults=True,

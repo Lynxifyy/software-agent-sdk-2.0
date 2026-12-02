@@ -19,13 +19,24 @@ from openhands.sdk.context.view import View
 from openhands.sdk.event.base import LLMConvertibleEvent
 from openhands.sdk.event.condenser import Condensation
 from openhands.sdk.event.llm_convertible import SystemPromptEvent
-from openhands.sdk.llm import LLM, Message, TextContent
+from openhands.sdk.llm import LLM, LLMResponse, Message, TextContent
 from openhands.sdk.logger import get_logger
 from openhands.sdk.observability.laminar import observe
 from openhands.sdk.utils import maybe_truncate
 
 
 logger = get_logger(__name__)
+
+
+def _summary_text(response: LLMResponse) -> str:
+    """Return a non-empty summary or refuse to drop history silently."""
+    if response.message.content:
+        first_content = response.message.content[0]
+        if isinstance(first_content, TextContent) and first_content.text.strip():
+            return first_content.text
+    raise NoCondensationAvailableException(
+        "Summarization LLM returned no text; refusing to drop history"
+    )
 
 
 def _leading_system_prompt_index(events: Sequence[LLMConvertibleEvent]) -> int | None:
@@ -261,12 +272,7 @@ class LLMSummarizingCondenser(RollingCondenser):
                 f"Summarization LLM call failed: {e}"
             ) from e
 
-        # Extract summary from the LLMResponse message
-        summary = None
-        if llm_response.message.content:
-            first_content = llm_response.message.content[0]
-            if isinstance(first_content, TextContent):
-                summary = first_content.text
+        summary = _summary_text(llm_response)
 
         return Condensation(
             forgotten_event_ids={event.id for event in forgotten_events},
@@ -324,9 +330,11 @@ class LLMSummarizingCondenser(RollingCondenser):
                 )
             )
 
-        # We might have multiple reasons to condense, so pick the strictest condensation
-        # to ensure all resource constraints are met.
-        events_from_tail = min(suffix_events_to_keep)
+        # We might have multiple reasons to condense, so pick the strictest
+        # condensation to ensure all resource constraints are met. A short view
+        # can make the computed suffix negative; keeping zero suffix events is
+        # the strictest valid interpretation.
+        events_from_tail = max(0, min(suffix_events_to_keep))
 
         # Calculate naive forgetting end (without considering atomic boundaries)
         naive_end = len(view) - events_from_tail
@@ -334,10 +342,13 @@ class LLMSummarizingCondenser(RollingCondenser):
         # The leading SystemPromptEvent must never be forgotten, otherwise the
         # condensed view would open with a non-system message. Floor the start
         # of the forgetting range just past it (this also covers keep_first=0).
-        protected_prefix = self.keep_first
+        protected_prefix = min(self.keep_first, len(view))
         system_idx = _leading_system_prompt_index(view.events)
         if system_idx is not None:
-            protected_prefix = max(protected_prefix, system_idx + 1)
+            protected_prefix = min(max(protected_prefix, system_idx + 1), len(view))
+
+        # Never ask for a forgetting range that ends before it starts.
+        naive_end = max(naive_end, protected_prefix)
 
         # Find actual forgetting_start: smallest manipulation index >= protected_prefix
         forgetting_start = view.manipulation_indices.find_next(protected_prefix)
@@ -370,6 +381,8 @@ class LLMSummarizingCondenser(RollingCondenser):
         preserve = (system_idx + 1) if system_idx is not None else 0
         forgotten_events = view.events[preserve:]
         summary_offset = preserve
+        if not forgotten_events:
+            return None
 
         max_event_str_length: int | None = None
         attempts_remaining: int = self.hard_context_reset_max_retries
@@ -465,11 +478,7 @@ class LLMSummarizingCondenser(RollingCondenser):
                 f"Summarization LLM call failed: {e}"
             ) from e
 
-        summary = None
-        if llm_response.message.content:
-            first_content = llm_response.message.content[0]
-            if isinstance(first_content, TextContent):
-                summary = first_content.text
+        summary = _summary_text(llm_response)
 
         return Condensation(
             forgotten_event_ids={event.id for event in forgotten_events},
@@ -521,6 +530,8 @@ class LLMSummarizingCondenser(RollingCondenser):
         preserve = (system_idx + 1) if system_idx is not None else 0
         forgotten_events = view.events[preserve:]
         summary_offset = preserve
+        if not forgotten_events:
+            return None
 
         max_event_str_length: int | None = None
         attempts_remaining: int = self.hard_context_reset_max_retries

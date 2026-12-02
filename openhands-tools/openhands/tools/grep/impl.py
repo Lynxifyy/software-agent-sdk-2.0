@@ -258,6 +258,7 @@ class GrepExecutor(ToolExecutor[GrepAction, GrepObservation]):
                 "-I",
                 "-l",
                 "-i",
+                "-E",
                 "-e",
                 action.pattern,
                 "--",

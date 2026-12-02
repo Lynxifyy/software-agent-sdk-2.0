@@ -8,7 +8,7 @@ from filelock import FileLock, Timeout
 
 from openhands.sdk.io.cache import MemoryLRUCache
 from openhands.sdk.logger import get_logger
-from openhands.sdk.utils.files import atomic_write_text
+from openhands.sdk.utils.files import atomic_write_bytes, atomic_write_text
 from openhands.sdk.utils.path import to_posix_path
 
 from .base import FileStore
@@ -67,10 +67,9 @@ class LocalFileStore(FileStore):
             atomic_write_text(Path(full_path), contents)
             self.cache[full_path] = contents
         else:
-            with open(full_path, "wb") as f:
-                f.write(contents)
-            # Don't cache binary content - LocalFileStore is meant for JSON data
-            # If binary data is written and then read, it will error on read
+            atomic_write_bytes(Path(full_path), contents)
+            # A previous text write may have cached a string for this path.
+            self.cache.pop(full_path, None)
 
     def read(self, path: str) -> str:
         full_path = self.get_full_path(path)

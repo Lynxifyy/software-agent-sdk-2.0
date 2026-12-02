@@ -126,6 +126,24 @@ describe('RemoteState full_state normalization', () => {
     }
   });
 
+  it('fetches a full snapshot after an incremental event seeds a partial cache', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(jsonResponse(CONVERSATION_INFO)) as Mock;
+    global.fetch = fetchMock as typeof fetch;
+    const state = new RemoteState(new HttpClient({ baseUrl: 'http://example.com' }), 'abc');
+
+    await state.updateStateFromEvent({
+      id: 'evt-partial',
+      kind: 'ConversationStateUpdateEvent',
+      timestamp: '2024-01-01T00:00:00Z',
+      key: 'persistence_dir',
+      value: '/stale/partial',
+    });
+
+    await expect(state.getExecutionStatus()).resolves.toBe('running');
+    await expect(state.getPersistenceDir()).resolves.toBe('/data/conversations/abc');
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
   it('rejects a non-object full-state event instead of corrupting the cache', async () => {
     const { state } = makeState(CONVERSATION_INFO);
 

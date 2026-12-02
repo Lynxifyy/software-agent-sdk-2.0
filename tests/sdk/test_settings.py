@@ -720,7 +720,7 @@ def test_validate_agent_settings_migrates_legacy_mcp_auth_shapes() -> None:
 
     assert isinstance(settings, OpenHandsAgentSettings)
     assert settings.schema_version == AGENT_SETTINGS_SCHEMA_VERSION
-    servers = dump_mcp_config(settings.mcp_config)
+    servers = _dump_plain(settings.mcp_config)
 
     assert servers["oauth-top-level"]["auth"] == {
         "strategy": "oauth2",
@@ -795,7 +795,7 @@ def test_validate_agent_settings_migrates_mcp_type_to_transport() -> None:
 
     assert isinstance(settings, OpenHandsAgentSettings)
     assert settings.schema_version == AGENT_SETTINGS_SCHEMA_VERSION
-    assert dump_mcp_config(settings.mcp_config) == {
+    assert _dump_plain(settings.mcp_config) == {
         "http": {
             "url": "https://mcp.example.com/mcp",
             "transport": "streamable-http",
@@ -856,7 +856,7 @@ def test_validate_agent_settings_mcp_linear_migration_does_not_duplicate() -> No
     )
 
     assert isinstance(settings, OpenHandsAgentSettings)
-    assert dump_mcp_config(settings.mcp_config) == {
+    assert _dump_plain(settings.mcp_config) == {
         "shttp": {
             "url": "https://mcp.linear.app/mcp",
             "auth": {"strategy": "bearer", "value": "manual-secret"},
@@ -984,7 +984,7 @@ def test_agent_settings_from_persisted_decrypts_mcp_secrets() -> None:
         persisted, context={"cipher": cipher}
     )
 
-    restored_mcp = dump_mcp_config(restored.mcp_config)
+    restored_mcp = _dump_plain(restored.mcp_config)
     assert restored_mcp["github"]["env"] == {"GITHUB_TOKEN": "ghp-test-token"}
     assert restored_mcp["github"]["headers"] == {"X-API-Token": "tok-test-token"}
 
@@ -1713,7 +1713,7 @@ def test_llm_create_agent_serializes_typed_mcp_config_compactly() -> None:
 
     agent = settings.create_agent()
 
-    assert dump_mcp_config(agent.mcp_config) == {
+    assert _dump_plain(agent.mcp_config) == {
         "fetch": {"command": "uvx", "args": ["mcp-server-fetch"]}
     }
 
@@ -2597,7 +2597,7 @@ def test_mcp_config_encrypts_env_and_headers_with_cipher() -> None:
 
     # Round-trip: decrypt with the same cipher recovers the originals.
     restored = OpenHandsAgentSettings.model_validate(dumped, context={"cipher": cipher})
-    restored_dump = dump_mcp_config(restored.mcp_config)
+    restored_dump = _dump_plain(restored.mcp_config)
     restored_github_env = restored_dump["github"]["env"]
     restored_fetch_headers = restored_dump["fetch"]["headers"]
     assert isinstance(restored_github_env, dict)
@@ -2640,7 +2640,7 @@ def test_mcp_config_encrypts_bearer_auth_with_cipher() -> None:
     assert redacted["mcp_config"]["superhuman"]["auth"] == {"strategy": "oauth2"}
 
     restored = OpenHandsAgentSettings.model_validate(dumped, context={"cipher": cipher})
-    restored_servers = dump_mcp_config(restored.mcp_config)
+    restored_servers = _dump_plain(restored.mcp_config)
     assert restored_servers["linear"]["auth"] == {
         "strategy": "bearer",
         "value": "lin-api-secret",
@@ -2672,7 +2672,7 @@ def test_openhands_agent_settings_create_agent_preserves_mcp_auth_model() -> Non
 
     agent = OpenHandsAgentSettings(mcp_config=mcp_config).create_agent()
 
-    servers = dump_mcp_config(agent.mcp_config)
+    servers = _dump_plain(agent.mcp_config)
     assert servers["linear"]["auth"] == {
         "strategy": "bearer",
         "value": "lin-api-secret",
@@ -2709,7 +2709,7 @@ def test_openhands_agent_settings_mcp_config_decrypt_legacy_plaintext_on_disk() 
     restored = OpenHandsAgentSettings.model_validate(
         legacy_payload, context={"cipher": cipher}
     )
-    restored_env = dump_mcp_config(restored.mcp_config)["github"]["env"]
+    restored_env = _dump_plain(restored.mcp_config)["github"]["env"]
     assert isinstance(restored_env, dict)
     assert restored_env["GITHUB_TOKEN"] == "ghp-legacy-plaintext"
 
@@ -2783,7 +2783,7 @@ def test_openhands_agent_settings_create_agent_keeps_real_mcp_secrets() -> None:
     )
     agent = OpenHandsAgentSettings(mcp_config=mcp_config).create_agent()
 
-    env = dump_mcp_config(agent.mcp_config)["leaky"]["env"]
+    env = _dump_plain(agent.mcp_config)["leaky"]["env"]
     assert isinstance(env, dict)
     assert env["API_KEY"] == "sk-mcp-secret"
 
@@ -2831,7 +2831,7 @@ def test_acp_agent_settings_create_agent_keeps_real_mcp_secrets() -> None:
     agent = ACPAgentSettings(acp_command=["echo"], mcp_config=mcp_config).create_agent()
 
     assert isinstance(agent, ACPAgent)
-    dumped = dump_mcp_config(agent.mcp_config)["leaky"]
+    dumped = _dump_plain(agent.mcp_config)["leaky"]
     env = dumped["env"]
     headers = dumped["headers"]
     assert isinstance(env, dict)
@@ -3305,3 +3305,9 @@ def test_create_subscription_llm_from_config_preserves_non_auth_options(
     assert "api_key" not in captured
     assert "base_url" not in captured
     assert "is_subscription" not in captured
+
+
+def _dump_plain(config, **kwargs):
+    """Dump connection-ready MCP values for assertions that inspect secrets."""
+    kwargs.setdefault("context", {"expose_secrets": "plaintext"})
+    return dump_mcp_config(config, **kwargs)

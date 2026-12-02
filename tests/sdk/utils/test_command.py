@@ -40,6 +40,7 @@ def test_sanitized_env_redacts_credential_placeholders_in_other_values():
         "SESSION_API_KEY": "v0-session-secret-value",
         "OH_LLM_API_KEY_REFRESH_HEADERS": '{"X-Session-API-Key": "${SESSION_API_KEY}"}',
         "OTHER": "$OH_SESSION_API_KEYS_0 and ${OH_SECRET_KEY}",
+        "FALLBACK": "${SESSION_API_KEY:-fallback-secret}",
         "EXPORTED": "prefix-v0-session-secret-value-suffix",
     }
 
@@ -50,6 +51,8 @@ def test_sanitized_env_redacts_credential_placeholders_in_other_values():
     assert "OH_SECRET_KEY" not in result["OTHER"]
     assert "<redacted>" in result["OTHER"]
     assert "v0-session-secret-value" not in result["EXPORTED"]
+    assert "SESSION_API_KEY" not in result["FALLBACK"]
+    assert "fallback-secret" not in result["FALLBACK"]
 
 
 def test_sanitized_env_preserves_explicit_ai_agent():

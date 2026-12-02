@@ -81,6 +81,14 @@ class ReadFileExecutor(ToolExecutor[ReadFileAction, ReadFileObservation]):
 
             total_lines = len(lines)
 
+            if total_lines == 0 and offset == 0:
+                return ReadFileObservation.from_text(
+                    text=f"Read file: {resolved_path}\n\n",
+                    file_path=str(resolved_path),
+                    file_content="",
+                    total_lines=0,
+                )
+
             # Apply offset and limit
             if offset >= total_lines:
                 return ReadFileObservation.from_text(

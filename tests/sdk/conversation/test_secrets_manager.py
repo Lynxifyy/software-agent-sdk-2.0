@@ -508,3 +508,13 @@ def test_compile_stream_mask_releases_text_when_nothing_is_registered():
 
     assert masker.feed("nothing held back") == "nothing held back"
     assert masker.flush() == ""
+
+
+def test_rotated_secret_is_resolved_and_masked():
+    registry = SecretRegistry()
+    registry.update_secrets({"TOKEN": "old-token-value"})
+    assert registry.mask_secrets_in_output("old-token-value") == "<secret-hidden>"
+
+    registry.update_secrets({"TOKEN": "new-token-value"})
+
+    assert registry.mask_secrets_in_output("new-token-value") == "<secret-hidden>"

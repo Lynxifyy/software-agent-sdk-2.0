@@ -20,6 +20,11 @@ def is_temp_file(path: Path) -> bool:
 
 def atomic_write_text(path: Path, value: str, mode: int = 0o600) -> None:
     """Atomically write text with owner-only permissions."""
+    atomic_write_bytes(path, value.encode("utf-8"), mode=mode)
+
+
+def atomic_write_bytes(path: Path, value: bytes, mode: int = 0o600) -> None:
+    """Atomically write bytes with owner-only permissions."""
     fd, temporary_name = tempfile.mkstemp(
         prefix=f".{path.name}.", suffix=_TEMP_SUFFIX, dir=path.parent
     )
@@ -30,7 +35,7 @@ def atomic_write_text(path: Path, value: str, mode: int = 0o600) -> None:
             os.chmod(temporary_path, mode)
         else:
             fchmod(fd, mode)
-        file = os.fdopen(fd, "w", encoding="utf-8")
+        file = os.fdopen(fd, "wb")
         fd = -1
         with file:
             file.write(value)

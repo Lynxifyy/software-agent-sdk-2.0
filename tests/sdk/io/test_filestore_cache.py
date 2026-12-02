@@ -338,3 +338,15 @@ def test_cache_with_evict_correct():
     total_len = len(cache["key2"]) + len(cache["key3"])
     # Verify memory statistics match the total size of key2 and key3
     assert total_len == cache.current_memory
+
+
+def test_binary_write_invalidates_cached_text():
+    with tempfile.TemporaryDirectory() as temp_dir:
+        store = LocalFileStore(temp_dir, cache_limit_size=10)
+        store.write("data.bin", "cached text")
+        assert store.read("data.bin") == "cached text"
+
+        store.write("data.bin", b"\xff\xfe")
+
+        with pytest.raises(UnicodeDecodeError):
+            store.read("data.bin")

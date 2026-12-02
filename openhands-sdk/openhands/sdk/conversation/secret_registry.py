@@ -199,7 +199,11 @@ class SecretRegistry(OpenHandsModel):
                     or callable functions that return string values
         """
         secret_sources = {name: _wrap_secret(value) for name, value in secrets.items()}
-        self.secret_sources.update(secret_sources)
+        with self._exported_values_lock:
+            self.secret_sources.update(secret_sources)
+            for name in secret_sources:
+                self._exported_values.pop(name, None)
+                self._failed_lookups.pop(name, None)
 
     def find_secrets_in_text(self, text: str) -> set[str]:
         """Find all secret keys mentioned in the given text.
@@ -211,7 +215,9 @@ class SecretRegistry(OpenHandsModel):
             Set of secret keys found in the text
         """
         found_keys = set()
-        for key in self.secret_sources.keys():
+        with self._exported_values_lock:
+            keys = tuple(self.secret_sources)
+        for key in keys:
             if key.lower() in text.lower():
                 found_keys.add(key)
         return found_keys
@@ -302,14 +308,19 @@ class SecretRegistry(OpenHandsModel):
         # Resolve uncached sources, backing off on failure: get_value() may do
         # blocking network I/O and masking runs per output and per ACP chunk.
         now = time.monotonic()
-        for key in list(self.secret_sources):
-            if key in self._exported_values:
+        with self._exported_values_lock:
+            keys = tuple(self.secret_sources)
+            exported = set(self._exported_values)
+            failed = dict(self._failed_lookups)
+        for key in keys:
+            if key in exported:
                 continue
-            failed_at = self._failed_lookups.get(key)
+            failed_at = failed.get(key)
             if failed_at is not None and now - failed_at < FAILED_LOOKUP_RETRY_SECONDS:
                 continue
             if not self.get_secret_value(key):
-                self._failed_lookups[key] = now
+                with self._exported_values_lock:
+                    self._failed_lookups[key] = now
 
         masked_text = text
         with self._exported_values_lock:

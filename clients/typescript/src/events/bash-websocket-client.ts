@@ -31,6 +31,18 @@ export interface BashWebSocketClientOptions {
   onError?: ErrorCallbackType;
 }
 
+function decodeFrameData(data: unknown): string {
+  if (typeof data === 'string') return data;
+  if (data instanceof ArrayBuffer) return new TextDecoder().decode(data);
+  if (ArrayBuffer.isView(data)) {
+    return new TextDecoder().decode(data);
+  }
+  if (typeof Buffer !== 'undefined' && Buffer.isBuffer(data)) {
+    return data.toString('utf8');
+  }
+  return String(data);
+}
+
 export class BashWebSocketClient {
   private host: string;
   private callback: (event: BashEvent) => void;
@@ -53,16 +65,21 @@ export class BashWebSocketClient {
   }
 
   start(): void {
+    this.shouldReconnect = true;
+    if (this.reconnectTimer) {
+      clearTimeout(this.reconnectTimer);
+      this.reconnectTimer = undefined;
+    }
     if (this.ws) {
       return;
     }
 
-    this.shouldReconnect = true;
     this.connect();
   }
 
   stop(): void {
     this.shouldReconnect = false;
+    this.currentDelay = this.reconnectDelay;
 
     if (this.reconnectTimer) {
       clearTimeout(this.reconnectTimer);
@@ -106,7 +123,7 @@ export class BashWebSocketClient {
 
       this.ws.onmessage = (event: { data: unknown }) => {
         try {
-          const message = typeof event.data === 'string' ? event.data : String(event.data);
+          const message = decodeFrameData(event.data);
           const eventData: BashEvent = JSON.parse(message);
           this.callback(eventData);
         } catch (error) {
@@ -126,6 +143,13 @@ export class BashWebSocketClient {
       };
 
       this.ws.onerror = () => {
+        const socket = this.ws;
+        this.ws = undefined;
+        try {
+          socket?.close();
+        } catch {
+          // The socket is already unusable; reconnecting is the recovery.
+        }
         if (this.shouldReconnect) {
           this.scheduleReconnect();
         }

@@ -1847,6 +1847,7 @@ class LocalConversation(BaseConversation):
         with self._state:
             if self._state.execution_status in (
                 ConversationExecutionStatus.FINISHED,
+                ConversationExecutionStatus.ERROR,
                 ConversationExecutionStatus.STUCK,
             ):
                 self._state.execution_status = (

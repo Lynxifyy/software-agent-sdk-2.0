@@ -333,3 +333,16 @@ def test_grep_treats_option_like_pattern_as_literal_text():
 
         assert not obs.is_error
         assert obs.matches == [str(target)]
+
+
+@pytest.mark.skipif(not _check_grep_available(), reason="grep not available")
+def test_system_grep_supports_extended_regex_alternation():
+    with tempfile.TemporaryDirectory() as temp_dir:
+        target = Path(temp_dir) / "target.py"
+        target.write_text("alpha\nbeta\n")
+
+        observation = GrepExecutor(working_dir=temp_dir)._execute_with_system_grep(
+            GrepAction(pattern="alpha|beta"), Path(temp_dir)
+        )
+
+        assert observation.matches == [str(target.resolve())]
